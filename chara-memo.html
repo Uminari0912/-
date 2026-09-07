@@ -560,6 +560,12 @@ body.viewer-mode .image-thumb {
         <button class="btn btn-secondary flex-1" onclick="triggerImport('overwrite')">🔄 全上書き</button>
         <button class="btn btn-secondary flex-1" onclick="triggerImport('merge')">➕ 追加</button>
       </div>
+      <div class="divider"></div>
+      <div class="section-header-label" style="margin-bottom:8px">メンテナンス</div>
+      <button class="btn btn-secondary btn-full" onclick="recompressAllImages()">🧹 画像を軽量化（クラッシュ対策）</button>
+      <p style="color:var(--text-2);font-size:12px;margin-top:8px;line-height:1.6">これまで3000pxで保存された画像を1280pxに再圧縮します。iPhoneでの強制終了はほぼこれが原因です。</p>
+      <div style="display:none">
+      </div>
     </div>
   </div>
 </div>
@@ -1413,7 +1419,7 @@ function renderMemoList(memos){
     const tags=(m.tags||[]).slice(0,5).map(t=>`<span class="tag-chip">${esc(t)}</span>`).join('');
     const more=(m.tags||[]).length>5?`<span class="tag-chip">+${m.tags.length-5}</span>`:'';
     const coverHtml=m.coverImage
-      ?`<div class="memo-card-cover"><img src="${m.coverImage}" alt=""></div>`
+      ?`<div class="memo-card-cover"><img src="${m.coverImage}" alt="" loading="lazy" decoding="async"></div>`
       :`<div class="memo-card-cover memo-card-cover-loading"><div class="cover-spinner"></div></div>`;
     const editActions=currentMode==='edit'?`
       <div class="memo-card-actions">
@@ -1479,7 +1485,7 @@ function renderMemoListFlat(memos){
     const tags=effectiveTags.slice(0,5).map(t=>`<span class="tag-chip">${esc(t)}</span>`).join('');
     const more=effectiveTags.length>5?`<span class="tag-chip">+${effectiveTags.length-5}</span>`:'';
     const coverHtml=m.coverImage
-      ?`<div class="memo-card-cover"><img src="${m.coverImage}" alt=""></div>`
+      ?`<div class="memo-card-cover"><img src="${m.coverImage}" alt="" loading="lazy" decoding="async"></div>`
       :`<div class="memo-card-cover memo-card-cover-loading"><div class="cover-spinner"></div></div>`;
     const folderName=m.folderId&&_cache.folders?.[m.folderId]?`<span style="font-size:10px;color:var(--text-2)">📁 ${esc(_cache.folders[m.folderId].name)}</span>`:'';
     return `<div class="memo-card" onclick="openMemo('${m.id}')">
@@ -1703,7 +1709,7 @@ function renderMemoDetail(){
   if(isEdit&&!m.locked){
     if(m.coverImage){
       html+=`<div class="memo-cover-area" style="position:relative">
-        <img class="memo-cover-img" src="${m.coverImage}">
+        <img class="memo-cover-img" src="${m.coverImage}" loading="lazy" decoding="async">
         <button class="btn-icon" style="position:absolute;top:8px;right:48px;background:rgba(0,0,0,0.6);color:#fff" onclick="openTrimmer('${m.coverImage}')" title="トリミング">✂</button>
         <button class="btn-icon" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,0.6);color:var(--danger);border-color:var(--danger)" onclick="removeCoverImage()">✕</button>
       </div>`;
@@ -1716,9 +1722,9 @@ function renderMemoDetail(){
     html+=`<div style="background:rgba(224,148,64,0.1);border:1px solid rgba(224,148,64,0.3);border-radius:var(--radius);padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;gap:8px;color:var(--warning);font-size:13px">
       <span>🔒</span><span>このメモはロックされています</span>
     </div>`;
-    if(m.coverImage){html+=`<div class="memo-cover-area"><img class="memo-cover-img" src="${m.coverImage}"></div>`;}
+    if(m.coverImage){html+=`<div class="memo-cover-area"><img class="memo-cover-img" src="${m.coverImage}" loading="lazy" decoding="async"></div>`;}
   }else if(m.coverImage){
-    html+=`<div class="memo-cover-area"><img class="memo-cover-img" src="${m.coverImage}"></div>`;
+    html+=`<div class="memo-cover-area"><img class="memo-cover-img" src="${m.coverImage}" loading="lazy" decoding="async"></div>`;
   }
 
   // Title
@@ -1884,7 +1890,7 @@ function renderFieldBody(field,val,key,isEdit){
     const imgs=Array.isArray(val)?val:[];
     if(isEdit){
       const thumbs=imgs.map((img,i)=>`<div class="image-thumb">
-        <img src="${img}" onclick="openLightbox('${key}',${i})">
+        <img src="${img}" loading="lazy" decoding="async" onclick="openLightbox('${key}',${i})">
         <div class="img-del" onclick="removeImage('${key}',${i})">✕</div>
       </div>`).join('');
       const add=imgs.length<20?`<div class="image-add-btn" onclick="triggerImageAdd('${key}')"><span class="plus">＋</span><span>画像を追加</span></div>`:'';
@@ -1892,7 +1898,7 @@ function renderFieldBody(field,val,key,isEdit){
     }
     if(!imgs.length)return`<span style="color:var(--text-2);font-size:13px">画像なし</span>`;
     return`<div class="image-view-grid">${imgs.map((img,i)=>`<div class="image-view-thumb">
-      <img src="${img}" onclick="openLightbox('${key}',${i})">
+      <img src="${img}" loading="lazy" decoding="async" onclick="openLightbox('${key}',${i})">
     </div>`).join('')}</div>`;
   }
   if(field.type==='list'){
@@ -2086,18 +2092,22 @@ function removeCoverImage(){
   if(!currentMemo)return;currentMemo.coverImage=null;
   onMemoChange();renderMemoDetail();
 }
+// 画像サイズ上限。3000pxはiPhoneのメモリ上限を食い潰してタブが落ちるため、
+// 表示に十分な1280px（アイコンは1024px）に抑える
+const IMG_MAX=1280;
+const ICON_MAX=1024;
+// 透過が必要なときだけPNG、それ以外はJPEGで軽量に
+function canvasToCompact(c,mayHaveAlpha){
+  if(mayHaveAlpha){
+    try{
+      const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+      for(let i=3;i<d.length;i+=3988){ if(d[i]<250)return c.toDataURL('image/png'); }
+    }catch(e){ return c.toDataURL('image/png'); }
+  }
+  return c.toDataURL('image/jpeg',0.85);
+}
 function fileToBase64Single(file){
-  return new Promise((res,rej)=>{
-    const img=new Image(),url=URL.createObjectURL(file);
-    img.onload=()=>{
-      const MAX=3000;let{width:w,height:h}=img;
-      if(w>MAX||h>MAX){if(w>h){h=Math.round(h*MAX/w);w=MAX;}else{w=Math.round(w*MAX/h);h=MAX;}}
-      const c=document.createElement('canvas');c.width=w;c.height=h;
-      c.getContext('2d').drawImage(img,0,0,w,h);
-      URL.revokeObjectURL(url);res(c.toDataURL('image/png'));
-    };
-    img.onerror=()=>rej(new Error('読み込み失敗'));img.src=url;
-  });
+  return fileToBase64(file);
 }
 
 // ===== IMAGES =====
@@ -2136,22 +2146,75 @@ function fileToBase64(file){
   return new Promise((res,rej)=>{
     const img=new Image(),url=URL.createObjectURL(file);
     img.onload=()=>{
-      const MAX=3000;let{width:w,height:h}=img;
+      const MAX=IMG_MAX;let{width:w,height:h}=img;
       if(w>MAX||h>MAX){if(w>h){h=Math.round(h*MAX/w);w=MAX;}else{w=Math.round(w*MAX/h);h=MAX;}}
       const c=document.createElement('canvas');c.width=w;c.height=h;
       const ctx=c.getContext('2d');
-      // PNGファイルは透過を保持、それ以外はJPEG
       const isPng=file.type==='image/png';
-      if(!isPng){
-        // JPEGは透過なしなので白背景を塗る
-        ctx.fillStyle='#fff';
-        ctx.fillRect(0,0,w,h);
-      }
+      if(!isPng){ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);}
       ctx.drawImage(img,0,0,w,h);
       URL.revokeObjectURL(url);
-      res(isPng?c.toDataURL('image/png'):c.toDataURL('image/jpeg',0.95));
+      res(canvasToCompact(c,isPng));
+      c.width=1;c.height=1;
     };
     img.onerror=()=>rej(new Error('読み込み失敗'));img.src=url;
+  });
+}
+// 既存画像の再圧縮（メンテナンス用）
+function shrinkDataUrl(dataUrl,maxDim){
+  return new Promise((res)=>{
+    try{
+      const img=new Image();
+      img.onload=()=>{
+        const w0=img.naturalWidth,h0=img.naturalHeight;
+        const over=Math.max(w0,h0)>maxDim+80;
+        const big=dataUrl.length>500000; // 約375KB超はサイズ的にも再圧縮
+        if(!over&&!big){res(null);return;}
+        let w=w0,h=h0;
+        if(over){const r=maxDim/Math.max(w0,h0);w=Math.round(w0*r);h=Math.round(h0*r);}
+        const c=document.createElement('canvas');c.width=w;c.height=h;
+        c.getContext('2d').drawImage(img,0,0,w,h);
+        const out=canvasToCompact(c,dataUrl.startsWith('data:image/png'));
+        c.width=1;c.height=1;
+        res(out.length<dataUrl.length*0.9?out:null); // 1割以上縮む場合のみ採用
+      };
+      img.onerror=()=>res(null);
+      img.src=dataUrl;
+    }catch(e){res(null);}
+  });
+}
+async function recompressAllImages(){
+  const memos=Object.values(_cache.memos||{});
+  if(!memos.length){showToast('メモがありません');return;}
+  confirmDialog('画像を軽量化','全メモの画像を最大1280pxに再圧縮します。\n見た目はほぼ変わらず、容量とメモリ使用量が大幅に減ります。\n※元には戻せないので、先にJSONバックアップ推奨','実行',async()=>{
+    let done=0,count=0,before=0,after=0;
+    const shrinkArr=async(arr)=>{
+      if(!Array.isArray(arr))return false;
+      let ch=false;
+      for(let i=0;i<arr.length;i++){
+        const v=arr[i];
+        if(typeof v==='string'&&v.startsWith('data:image')){
+          const nv=await shrinkDataUrl(v,IMG_MAX);
+          if(nv){before+=v.length;after+=nv.length;arr[i]=nv;count++;ch=true;}
+        }
+      }
+      return ch;
+    };
+    for(const m of memos){
+      done++;
+      showToast(`🧹 軽量化中 ${done}/${memos.length}...`);
+      let ch=false;
+      if(typeof m.coverImage==='string'&&m.coverImage.startsWith('data:image')){
+        const nv=await shrinkDataUrl(m.coverImage,IMG_MAX);
+        if(nv){before+=m.coverImage.length;after+=nv.length;m.coverImage=nv;count++;ch=true;}
+      }
+      for(const v of Object.values(m.fieldValues||{})){if(await shrinkArr(v))ch=true;}
+      for(const o of Object.values(m.overrides||{})){for(const v of Object.values(o||{})){if(await shrinkArr(v))ch=true;}}
+      if(ch){m.updatedAt=now();await fbPut('memos',m);}
+    }
+    const mb=n=>(n*0.75/1048576).toFixed(1);
+    showToast(count?`✅ ${count}枚を軽量化：${mb(before)}MB → ${mb(after)}MB`:'軽量化できる画像はありませんでした');
+    if(currentMemo)renderMemoDetail();
   });
 }
 function removeImage(key,idx){
@@ -3215,7 +3278,7 @@ function applyTrimmer(){
   const srcY=(by-trimmerImgY)/trimmerImgH*prevH*scaleToOrig;
   const srcSize=(trimmerBoxSize/trimmerImgW)*prevW*scaleToOrig;
   const drawSrc=trimmerImg._orig||trimmerImg;
-  const OUT=3000;
+  const OUT=ICON_MAX;
   const out=document.createElement('canvas');
   out.width=OUT;out.height=OUT;
   const ctx=out.getContext('2d');
@@ -3228,7 +3291,7 @@ function applyTrimmer(){
   ctx.lineTo(0,r);ctx.arcTo(0,0,r,0,r);
   ctx.closePath();ctx.clip();
   ctx.drawImage(drawSrc,srcX,srcY,srcSize,srcSize,0,0,OUT,OUT);
-  const result=out.toDataURL('image/png');
+  const result=canvasToCompact(out,true);
   if(currentMemo){
     currentMemo.coverImage=result;
     _userEditedSinceOpen=true; // 競合防止フラグ
@@ -3505,7 +3568,7 @@ function renderFolderMemoCard(m,i,total){
   const tags=effectiveTags.slice(0,5).map(t=>`<span class="tag-chip">${esc(t)}</span>`).join('');
   const more=effectiveTags.length>5?`<span class="tag-chip">+${effectiveTags.length-5}</span>`:'';
   const coverHtml=m.coverImage
-    ?`<div class="memo-card-cover"><img src="${m.coverImage}" alt=""></div>`
+    ?`<div class="memo-card-cover"><img src="${m.coverImage}" alt="" loading="lazy" decoding="async"></div>`
     :`<div class="memo-card-cover memo-card-cover-loading"><div class="cover-spinner"></div></div>`;
 
   let emptyBadgeHtml='';
