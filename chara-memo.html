@@ -1156,9 +1156,10 @@ function parseImportText(raw){
   const fmt=currentFormat;
   const sections=[...fmt.sections].sort((a,b)=>a.order-b.order);
   const fieldMap=new Map();
+  let docIdx=0;
   for(const sec of sections)for(const f of [...sec.fields].sort((a,b)=>a.order-b.order)){
     if(f.type==='image')continue;
-    const e={key:`${sec.sectionId}_${f.fieldId}`,field:f,sec};
+    const e={key:`${sec.sectionId}_${f.fieldId}`,field:f,sec,idx:docIdx++};
     if(!fieldMap.has(f.name))fieldMap.set(f.name,[]);
     fieldMap.get(f.name).push(e);
   }
@@ -1175,8 +1176,25 @@ function parseImportText(raw){
     if(m){
       const name=m[1].trim(),rest=m[2].trim();
       if(name==='時点'){flush();continue;}
+      // ・【鼻】のように行頭に箇条書き記号を付けた場合は、項目名と同名でも必ずリストのアイテムとして扱う
+      const bulletEscape=/^\s*[・･•\-–—*]\s*[【\[［]/.test(raw0);
       const cands=fieldMap.get(name);
-      if(cands){
+      let isField=!!cands;
+      if(isField&&cur&&cur.entry.field.type==='list'){
+        if(bulletEscape){
+          isField=false;
+        }else{
+          // リスト処理中に項目名と同名の【】が来た場合の判定:
+          // 同じセクション内で、そのフィールドがリストより前に定義されている、
+          // またはこのテキストで既に取り込み済みなら「リストのアイテム」とみなす
+          const sameSec=cands.find(e=>e.sec.sectionId===cur.entry.sec.sectionId);
+          if(sameSec){
+            const already=found.some(r=>r.entry.key===sameSec.key);
+            if(sameSec.idx<cur.entry.idx||already)isField=false;
+          }
+        }
+      }
+      if(isField){
         flush();
         let entry=cands[0];
         if(cands.length>1&&curSec){const hit=cands.find(e=>e.sec.sectionId===curSec.sectionId);if(hit)entry=hit;}
@@ -1184,10 +1202,10 @@ function parseImportText(raw){
         cur={entry,buf:rest?[rest]:[]};
         continue;
       }
-      // フィールド名に一致しない【】: テキスト・リスト項目の処理中なら本文として扱う（リストのアイテム名など）
+      // フィールド開始でない【】: テキスト・リスト項目の処理中なら本文として扱う（リストのアイテム名など）
       if(cur&&cur.entry.field.type!=='index'){cur.buf.push(raw0);continue;}
       flush();
-      unmatched.push(name);
+      if(!cands)unmatched.push(name);
       continue;
     }
     if(cur)cur.buf.push(raw0);
