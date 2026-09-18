@@ -394,7 +394,7 @@ body.viewer-mode .image-thumb {
     <span class="header-title">フォーマット管理</span>
   </div>
   <div class="scroll-area" id="format-list"></div>
-  <div class="bottom-bar"><button class="btn btn-primary btn-full" onclick="openFormatCreateModal()">＋ フォーマットを作成</button></div>
+  <div class="bottom-bar" style="gap:10px"><button class="btn btn-secondary" style="flex:1" onclick="openFormatImportModal()">📥 テキストから作成</button><button class="btn btn-primary" style="flex:1" onclick="openFormatCreateModal()">＋ 作成</button></div>
 </div>
 
 <!-- TAG LIST -->
@@ -719,6 +719,26 @@ body.viewer-mode .image-thumb {
     <div class="modal-handle"></div>
     <div class="modal-header"><span>関連キャラを追加</span><button class="btn-icon" onclick="closeModal('modal-link-select')">✕</button></div>
     <div class="modal-body"><div id="link-select-list"></div></div>
+  </div>
+</div>
+
+<!-- FORMAT IMPORT MODAL -->
+<div class="modal-overlay" id="modal-format-import">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header"><span>テキストからフォーマット作成</span><button class="btn-icon" onclick="closeModal('modal-format-import')">✕</button></div>
+    <div class="modal-body">
+      <p style="color:var(--text-2);font-size:12px;line-height:1.8;margin-bottom:10px">この書式で貼り付けてください：<br>
+<span style="color:var(--text-1)">■ 大項目名<br>【項目名】<br>テキスト / リスト / 画像 / インデックス</span><br>
+・インデックスは「単一選択」「複数選択」も書けます。次の行に「選択肢：」、以降1行に1つ選択肢<br>
+・「文章系」「リスト系」「インデックス系・複数選択」などの表記もOK<br>
+・種類の行が無い項目はテキストになります。説明文の行は無視されます</p>
+      <textarea class="field-textarea" id="format-import-input" style="min-height:220px;font-size:13px" placeholder="■ 基本情報&#10;【名前】&#10;テキスト&#10;【性別】&#10;インデックス・単一選択&#10;選択肢：&#10;男&#10;女&#10;不明&#10;【口調サンプル】&#10;リスト&#10;【アイコン】&#10;画像"></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary flex-1" onclick="closeModal('modal-format-import')">キャンセル</button>
+      <button class="btn btn-primary flex-1" onclick="applyFormatImport()">解析して編集画面へ</button>
+    </div>
   </div>
 </div>
 
@@ -1112,6 +1132,85 @@ function deleteEvent(id){
     onMemoChange();renderMemoDetail();
     showToast('削除しました');
   });
+}
+
+// ===== フォーマットのテキスト取り込み =====
+function openFormatImportModal(){
+  document.getElementById('format-import-input').value='';
+  openModal('modal-format-import');
+}
+function parseFormatDefText(raw){
+  const lines=String(raw||'').replace(/\r\n?/g,'\n').split('\n');
+  const sections=[];const warns=[];
+  let sec=null,field=null,mode=null;
+  const typeOf=(t)=>{
+    if(/画像|イメージ/.test(t))return {type:'image'};
+    if(/リスト/.test(t))return {type:'list'};
+    if(/インデックス|選択/.test(t))return {type:'index',multi:/複数/.test(t)};
+    if(/テキスト|文章/.test(t))return {type:'text'};
+    return null;
+  };
+  const newSec=(name)=>{sec={sectionId:sections.length+1,name,order:sections.length,fields:[]};sections.push(sec);field=null;mode=null;};
+  for(const raw0 of lines){
+    const line=raw0.trim();
+    if(!line){if(mode==='options')mode='done';continue;}
+    let m=line.match(/^[■◆●]\s*(.+)$/);
+    if(m){newSec(m[1].trim());continue;}
+    m=line.match(/^[【\[［]([^】\]］]+)[】\]］]\s*(.*)$/);
+    if(m){
+      if(!sec)newSec('未分類');
+      field={fieldId:sec.fields.length+1,order:sec.fields.length,name:m[1].trim(),type:'text',exportable:true,template:'',indexOptions:[],multiSelect:false,viewerVisible:true};
+      sec.fields.push(field);
+      mode='afterField';
+      const rest=m[2].trim();
+      if(rest){
+        const t=typeOf(rest);
+        if(t){field.type=t.type;if(t.type==='index')field.multiSelect=!!t.multi;mode=(t.type==='index')?'preopts':'desc';}
+      }
+      continue;
+    }
+    if(!field)continue;
+    if(mode==='afterField'){
+      const t=typeOf(line);
+      if(t){field.type=t.type;if(t.type==='index')field.multiSelect=!!t.multi;mode=(t.type==='index')?'preopts':'desc';}
+      else mode='desc'; // 種類の指定なし→テキストのまま、以降は説明として無視
+      continue;
+    }
+    if(mode==='preopts'){
+      if(/^選択肢[:：]?$/.test(line)){mode='options';continue;}
+      mode='options';
+      if(!field.indexOptions.includes(line))field.indexOptions.push(line);
+      continue;
+    }
+    if(mode==='options'){
+      if(!field.indexOptions.includes(line))field.indexOptions.push(line);
+      continue;
+    }
+    // desc / done: 説明文は無視
+  }
+  let nf=0;
+  for(const s2 of sections){
+    for(const f of s2.fields){
+      nf++;
+      if(f.type==='index'&&!f.indexOptions.length){
+        f.indexOptions=['未設定'];
+        warns.push(`「${f.name}」に選択肢が無かったため「未設定」を追加しました`);
+      }
+    }
+  }
+  return {sections,warns,nf};
+}
+function applyFormatImport(){
+  const raw=document.getElementById('format-import-input').value;
+  if(!raw.trim()){showToast('テキストを貼り付けてください');return;}
+  const {sections,warns,nf}=parseFormatDefText(raw);
+  if(!sections.length||!nf){showToast('「■ 大項目」と「【項目】」が見つかりませんでした');return;}
+  closeModal('modal-format-import');
+  openFormatCreateModal();
+  pendingSections=sections;
+  renderPendingSections();
+  showToast(`${sections.length}セクション・${nf}項目を読み込みました。名前を付けて保存してください`);
+  if(warns.length)setTimeout(()=>showToast('⚠ '+warns[0]+(warns.length>1?` 他${warns.length-1}件`:'')),1800);
 }
 
 // ===== テキスト取り込み =====
