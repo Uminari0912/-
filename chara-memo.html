@@ -300,8 +300,8 @@ body.viewer-mode .image-thumb {
   <div style="font-size:13px;color:var(--text-2);margin-bottom:40px">設定メモ管理</div>
   <div style="width:100%;max-width:340px">
     <div class="field-group">
-      <label class="field-label">メールアドレス</label>
-      <input class="field-input" type="email" id="login-email" placeholder="example@gmail.com" autocomplete="email">
+      <label class="field-label">ログインID</label>
+      <input class="field-input" type="text" id="login-id" placeholder="ログインID" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
     </div>
     <div class="field-group">
       <label class="field-label">パスワード</label>
@@ -4211,16 +4211,33 @@ async function refreshRole(user){
 }
 
 // ===== AUTH =====
+// ログインは「ログインID＋パスワード」の1組だけ（全員共通・メールアドレスは使わない）。
+// ネットの保存先（Firebase）のアカウントはメールアドレスの形でしか作れないので、
+// ログインIDの後ろに決まった文字を付けた物を、中でアカウント名として使う。
+// 例：ログインID「memo」→ 中のアカウント名「memo@chara-memo-fad9c.firebaseapp.com」
+// パスワードは、このファイルには書かない（Firebase のアカウントの側にだけある）。
+const LOGIN_ID_SUFFIX = '@chara-memo-fad9c.firebaseapp.com';
+function loginIdToAccount(id){
+  // 「@」入りを打ったときだけ、今までのメールアドレスのアカウントとして扱う
+  // （共通のアカウントを作るまでの間、今までのアカウントでも入れるようにするため）
+  if(id.includes('@')) return id;
+  if(!/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  return id.toLowerCase() + LOGIN_ID_SUFFIX;
+}
+
 async function doLogin() {
-  const email = document.getElementById('login-email').value.trim();
+  const loginId = document.getElementById('login-id').value.trim();
   const password = document.getElementById('login-password').value;
   const errEl = document.getElementById('login-error');
+  const showErr = (msg) => { errEl.textContent = msg; errEl.style.display = 'block'; };
   errEl.style.display = 'none';
+  if(!loginId || !password){ showErr('ログインIDとパスワードを入力してください'); return; }
+  const account = loginIdToAccount(loginId);
+  if(!account){ showErr('ログインIDに使えるのは、半角の英数字と _ - だけです'); return; }
   try {
-    await window._fbSignIn(window._firebaseAuth, email, password);
+    await window._fbSignIn(window._firebaseAuth, account, password);
   } catch(e) {
-    errEl.textContent = 'メールアドレスまたはパスワードが正しくありません';
-    errEl.style.display = 'block';
+    showErr('ログインIDまたはパスワードが正しくありません');
   }
 }
 
