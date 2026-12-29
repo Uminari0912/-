@@ -3933,9 +3933,22 @@ function idbReq(store,mode,fn){
 const idbPutEntity=(col,obj)=>idbReq('entities','readwrite',st=>st.put({col,id:obj.id,data:obj}));
 const idbDeleteEntity=(col,id)=>idbReq('entities','readwrite',st=>st.delete([col,id]));
 const idbAllEntities=()=>idbReq('entities','readonly',st=>st.getAll());
-const idbQueue=(op,col,id)=>idbReq('pending','readwrite',st=>st.put({key:col+'/'+id,op,col,id,ts:Date.now()}));
+let _queueTs=0;
+const nextQueueTs=()=>(_queueTs=Math.max(Date.now(),_queueTs+1)); // 同じ時刻が2回出ないようにする（保存し直されたかを、この時刻で見分ける）
+const idbQueue=(op,col,id)=>idbReq('pending','readwrite',st=>st.put({key:col+'/'+id,op,col,id,ts:nextQueueTs()}));
 const idbPendingAll=()=>idbReq('pending','readonly',st=>st.getAll());
-const idbUnqueue=(key)=>idbReq('pending','readwrite',st=>st.delete(key));
+// 送り終わった物の「未同期」の印を消す。送っている間に同じ物が保存し直されていたら（印の時刻が変わっていたら）消さずに false を返す
+// （消してしまうと、保存し直した中身がネット側へ送られないままになる）
+const idbUnqueueIfSame=(it)=>idbOpen().then(db=>new Promise((res,rej)=>{
+  const tx=db.transaction('pending','readwrite');
+  const st=tx.objectStore('pending');
+  let done=true;
+  const g=st.get(it.key);
+  g.onsuccess=()=>{ const cur=g.result; if(!cur)return; if(cur.ts===it.ts)st.delete(it.key); else done=false; };
+  tx.oncomplete=()=>res(done);
+  tx.onerror=()=>rej(tx.error);
+  tx.onabort=()=>rej(tx.error);
+}));
 
 const COLS=['groups','formats','memos','folders'];
 const SYNC_MARK_KEY='chara_sync_mark';
@@ -3973,13 +3986,15 @@ async function seedIDB(){
 }
 
 // 保留キューをFirebaseへ送信（オンライン時のみ・順番に）
-let _flushing=false;
+// 送っている最中に次の保存が来たら、終わったあとでもう一度送る
+// （インポートのように続けてたくさん保存したとき、2件目からが送られずに残らないように）
+let _flushing=false,_flushAgain=false;
 async function flushPending(){
-  if(_flushing)return;
+  if(_flushing){_flushAgain=true;return;}
   if(navigator.onLine===false)return;
   if(!window._firebaseDB||!currentUser)return;
-  _flushing=true;
-  let flushed=0;
+  _flushing=true;_flushAgain=false;
+  let flushed=0,failed=false;
   try{
     const items=((await idbPendingAll())||[]).sort((a,b)=>a.ts-b.ts);
     const db=window._firebaseDB;
@@ -3987,14 +4002,15 @@ async function flushPending(){
       try{
         if(it.op==='put'){
           const obj=_cache[it.col]?.[it.id];
-          if(obj===undefined){ await idbUnqueue(it.key); continue; }
+          if(obj===undefined){ if(!(await idbUnqueueIfSame(it)))_flushAgain=true; continue; }
           await window._fbSet(window._fbRef(db,`${it.col}/${it.id}`),obj);
         }else{
           await window._fbRemove(window._fbRef(db,`${it.col}/${it.id}`));
         }
-        await idbUnqueue(it.key);
+        // 送っている間に同じ物が保存し直されていたら、印を残して、続けてもう一度送る
+        if(!(await idbUnqueueIfSame(it)))_flushAgain=true;
         flushed++;
-      }catch(e){ console.warn('同期失敗（後で再試行）',it.key,e); break; }
+      }catch(e){ console.warn('同期失敗（後で再試行）',it.key,e); failed=true; break; }
     }
     if(flushed){
       // 「最後に書き込んだ時刻」マーカーを更新（起動時の全ダウンロード省略に使う）
@@ -4005,6 +4021,8 @@ async function flushPending(){
       }catch(e){}
     }
   }finally{ _flushing=false; updateSyncBadge(); }
+  // 送っている間に増えた分を、続けて送る（送るのに失敗したときは、今までどおり次の機会に回す）
+  if(_flushAgain&&!failed){_flushAgain=false;return flushPending();}
 }
 async function updateSyncBadge(){
   try{
