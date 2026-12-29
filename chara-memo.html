@@ -206,18 +206,7 @@ input[type="checkbox"]{width:18px;height:18px;accent-color:var(--accent);cursor:
 .field-value-view{font-size:14px;line-height:1.8;white-space:pre-wrap;word-break:break-all;}
 
 /* IMAGE */
-.image-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
-.image-thumb{position:relative;aspect-ratio:1;border-radius:var(--radius-sm);overflow:hidden;background:var(--bg-4);border:1px solid var(--border);}
-.image-thumb img{width:100%;height:100%;object-fit:cover;display:block;cursor:pointer;}
-.img-del{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,0.75);border:1px solid var(--danger);color:var(--danger);font-size:11px;display:flex;align-items:center;justify-content:center;cursor:pointer;}
-.image-add-btn{aspect-ratio:1;border-radius:var(--radius-sm);border:2px dashed var(--border-light);background:var(--bg-4);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--text-2);font-size:11px;cursor:pointer;}
-.image-add-btn .plus{font-size:24px;line-height:1;}
-.image-view-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
-.image-view-thumb{aspect-ratio:1;border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--border);cursor:pointer;}
-.image-view-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
 /* 閲覧者は画像の長押し保存を防ぐ */
-body.viewer-mode .image-view-thumb img,
-body.viewer-mode .image-thumb img,
 body.viewer-mode .memo-cover-img,
 body.viewer-mode img {
   -webkit-user-select: none;
@@ -226,21 +215,11 @@ body.viewer-mode img {
   -webkit-user-drag: none;
   pointer-events: none;
 }
-body.viewer-mode .image-view-thumb,
-body.viewer-mode .image-thumb {
-  pointer-events: none;
-}
 
 /* LIST FIELD */
 .list-field-wrap{display:flex;flex-direction:column;}
 .list-item-block{background:var(--bg-4);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;margin-bottom:8px;}
 .list-item-header{display:flex;align-items:center;gap:8px;}
-
-/* LIGHTBOX */
-#lightbox{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.93);z-index:200;align-items:center;justify-content:center;}
-#lightbox.active{display:flex;}
-#lightbox img{max-width:95vw;max-height:85dvh;object-fit:contain;border-radius:var(--radius);}
-#lightbox-close{position:absolute;top:calc(env(safe-area-inset-top,0px) + 16px);right:16px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center;cursor:pointer;}
 
 /* FORMAT EDITOR */
 .section-item{background:var(--bg-2);border:1px solid var(--accent);border-radius:var(--radius);margin-bottom:12px;overflow:hidden;}
@@ -438,9 +417,6 @@ body.viewer-mode .image-thumb {
 
 </div><!-- #app -->
 
-<!-- LIGHTBOX -->
-<div id="lightbox"><div id="lightbox-close" onclick="closeLightbox()">✕</div><img id="lightbox-img" src=""></div>
-
 <!-- MODALS -->
 <div class="modal-overlay" id="modal-group">
   <div class="modal">
@@ -582,17 +558,10 @@ body.viewer-mode .image-thumb {
       <button class="btn btn-secondary btn-full" onclick="exportData()">📤 JSONをダウンロード</button>
       <div class="divider"></div>
       <div class="section-header-label" style="margin-bottom:8px">インポート</div>
-      <p style="color:var(--text-2);font-size:13px;margin-bottom:12px;line-height:1.6">※画像含む場合はファイルが大きくなります</p>
       <input type="file" id="import-file" accept=".json" style="display:none" onchange="handleImportFile(event)">
       <div style="display:flex;gap:10px">
         <button class="btn btn-secondary flex-1" onclick="triggerImport('overwrite')">🔄 全上書き</button>
         <button class="btn btn-secondary flex-1" onclick="triggerImport('merge')">➕ 追加</button>
-      </div>
-      <div class="divider"></div>
-      <div class="section-header-label" style="margin-bottom:8px">メンテナンス</div>
-      <button class="btn btn-secondary btn-full" onclick="slimData(true)">🧹 データを軽くする</button>
-      <p style="color:var(--text-2);font-size:12px;margin-top:8px;line-height:1.6">大きいままのアイコンを480ピクセルに縮めて、設定の「画像」の項目が残っていれば消します。直す物があるときは、開いたときにも自動で聞きます。</p>
-      <div style="display:none">
       </div>
     </div>
   </div>
@@ -820,7 +789,6 @@ body.viewer-mode .image-thumb {
 </div>
 
 <div id="toast"></div>
-<input type="file" id="image-file-input" accept="image/*" multiple style="display:none" onchange="handleImageFiles(event)">
 <input type="file" id="cover-file-input" accept="image/*" style="display:none" onchange="handleCoverFile(event)">
 
 <script>
@@ -838,8 +806,7 @@ let outputSetCollapsed={};
 let currentMemo=null,currentFormat=null,allMemos=[];
 let editingFormatId=null,pendingSections=[];
 let editingSectionIdx=null,editingFieldIdx=null;
-let autosaveTimer=null,importMode=null,pendingImageKey=null;
-let lightboxImages=[],lightboxIdx=0;
+let autosaveTimer=null,importMode=null;
 let dragSrcIdx=null;
 // 予期しないエラーは無言で壊れず、トーストで内容を表示する（原因調査用）
 window.addEventListener('error',e=>{ try{showToast('⚠ エラー: '+String(e.message||'').slice(0,80));}catch(_){} });
@@ -2040,19 +2007,8 @@ function renderFieldBody(field,val,key,isEdit){
     return sel.length?`<div class="index-options">${sel.map(o=>`<div class="index-chip selected readonly">${esc(o)}</div>`).join('')}</div>`:`<span style="color:var(--text-2);font-size:13px">未選択</span>`;
   }
   if(field.type==='image'){
-    const imgs=Array.isArray(val)?val:[];
-    if(isEdit){
-      const thumbs=imgs.map((img,i)=>`<div class="image-thumb">
-        <img src="${img}" loading="lazy" decoding="async" onclick="openLightbox('${key}',${i})">
-        <div class="img-del" onclick="removeImage('${key}',${i})">✕</div>
-      </div>`).join('');
-      const add=imgs.length<20?`<div class="image-add-btn" onclick="triggerImageAdd('${key}')"><span class="plus">＋</span><span>画像を追加</span></div>`:'';
-      return`<div class="image-grid">${thumbs}${add}</div>`;
-    }
-    if(!imgs.length)return`<span style="color:var(--text-2);font-size:13px">画像なし</span>`;
-    return`<div class="image-view-grid">${imgs.map((img,i)=>`<div class="image-view-thumb">
-      <img src="${img}" loading="lazy" decoding="async" onclick="openLightbox('${key}',${i})">
-    </div>`).join('')}</div>`;
+    // 画像の項目は廃止した。古い形のデータが端末に残っている間（ネットと合わせ終わるまで）だけ、ここを通る
+    return`<span style="color:var(--text-2);font-size:13px">（画像の項目は廃止しました）</span>`;
   }
   if(field.type==='list'){
     const items=Array.isArray(val)?val:[];
@@ -2326,37 +2282,7 @@ function fileToBase64Single(file){
 }
 
 // ===== IMAGES =====
-function triggerImageAdd(key){pendingImageKey=key;document.getElementById('image-file-input').click();}
-async function handleImageFiles(e){
-  const files=Array.from(e.target.files);e.target.value='';
-  if(!files.length||!currentMemo||!pendingImageKey)return;
-  const key=pendingImageKey;
-  const _cur=getFV(key);const existing=Array.isArray(_cur)?_cur:[];
-  const remaining=20-existing.length;
-  if(remaining<=0){showToast('画像は最大20枚です');return;}
-  showToast('画像を処理中...');
-  const newImgs=await Promise.all(files.slice(0,remaining).map(fileToBase64));
-  // 容量チェック
-  if(navigator.storage&&navigator.storage.estimate){
-    const est=await navigator.storage.estimate();
-    const used=est.usage||0;
-    const quota=est.quota||0;
-    // 追加データの概算サイズ
-    const addSize=newImgs.reduce((s,img)=>s+img.length*0.75,0);
-    if(quota>0&&(used+addSize)>quota*0.9){
-      showToast('ストレージ容量が不足しています。画像を追加できません。');
-      return;
-    }
-  }
-  setFV(key,[...existing,...newImgs]);
-  _userEditedSinceOpen=true; // 競合防止フラグ
-  if(copiedUneditedKeys.has(key)){
-    copiedUneditedKeys.delete(key);
-    currentMemo.copiedUneditedKeys=(currentMemo.copiedUneditedKeys||[]).filter(k=>k!==key);
-  }
-  updateEmptyUI(key);
-  await saveMemoNow();renderMemoDetail();showToast(`${newImgs.length}枚追加しました`);
-}
+// 選んだ絵のファイルを、IMG_MAX までに縮めた文字（data:〜）にする（アイコンを選ぶときに使う）
 function fileToBase64(file){
   return new Promise((res,rej)=>{
     const img=new Image(),url=URL.createObjectURL(file);
@@ -2379,7 +2305,7 @@ function fileToBase64(file){
 // アイコンは ICON_MAX までで保存し、設定の「画像」の項目は廃止した（2026-12-29）。
 // 古い形のデータ（大きいアイコン・画像の項目）が残っているときに、新しい形へ直す。
 // ・管理者が開いたとき、ネットとの同期が済んだあとに、直す物があれば確認の窓を出す
-//   （バックアップの画面の「データを軽くする」からも呼べる）
+//   （直す物が無ければ、何も出ない。バックアップの画面にあったボタンは、要らなくなったので消した）
 // ・直したメモには iconMax を書く（もう縮めてある印。毎回絵を開いて大きさを調べなくて済むように）
 // ・WebP で書き出せないブラウザ（iPhone など）でも実行できる。そのときアイコンは PNG か JPEG で縮む
 //   （WebP より重い）。あとで WebP で書き出せるブラウザ（PC など）で開いたときに、
@@ -2430,17 +2356,15 @@ function slimTargets(){
   return {imageKeys,fields,icons,lighter,images};
 }
 let _slimRunning=false;
-// manual＝バックアップの画面から呼んだとき（直す物が無いときも知らせる）
-async function slimData(manual){
+// 開いたときに呼ぶ。直す物があれば、確認の窓を出す（ボタンからは呼ばない）
+async function slimData(){
   if(_slimRunning)return;
-  if(!isAdmin){if(manual)showToast('管理者だけが実行できます');return;}
-  if(!manual){
-    // 自動で出すのは、メモを開いていなくて、ほかの窓も出ていないときだけ（次に開いたとき、また確かめる）
-    if(document.getElementById('screen-memo-detail')?.classList.contains('active'))return;
-    if(document.querySelector('.modal-overlay.active'))return;
-  }
+  if(!isAdmin)return;
+  // 出すのは、メモを開いていなくて、ほかの窓も出ていないときだけ（次に開いたとき、また確かめる）
+  if(document.getElementById('screen-memo-detail')?.classList.contains('active'))return;
+  if(document.querySelector('.modal-overlay.active'))return;
   const t=slimTargets();
-  if(!t.fields&&!t.icons&&!t.lighter&&!t.images){if(manual)showToast('軽くする物はありませんでした');return;}
+  if(!t.fields&&!t.icons&&!t.lighter&&!t.images)return;
   const lines=[];
   if(t.icons)lines.push(`・アイコン ${t.icons}枚を小さくします（${ICON_MAX}ピクセル）`);
   if(t.lighter)lines.push(`・アイコン ${t.lighter}枚を、軽い形式に直します（大きさと見た目は同じです）`);
@@ -2448,7 +2372,6 @@ async function slimData(manual){
   let note='';
   if(t.icons||t.fields||t.images)note+='\n\n※元には戻せません。先に JSON を書き出しておいてください。';
   if(t.icons&&!canEncodeWebp())note+='\n※このブラウザでは、アイコンを一番軽い形式にできません。あとで PC のブラウザで開くと、もう一度聞いて、さらに軽くします。';
-  if(manual)closeModal('modal-backup');
   confirmDialog('データを軽くする',lines.join('\n')+note,'実行',()=>runSlim());
 }
 async function runSlim(){
@@ -2507,25 +2430,6 @@ async function runSlim(){
   }catch(e){}
   updateSyncBadge();
 }
-function removeImage(key,idx){
-  if(!currentMemo)return;
-  pushUndoStack();
-  const imgs=[...(getFV(key)||[])];imgs.splice(idx,1);
-  setFV(key,imgs);
-  if(copiedUneditedKeys.has(key)){
-    copiedUneditedKeys.delete(key);
-    currentMemo.copiedUneditedKeys=(currentMemo.copiedUneditedKeys||[]).filter(k=>k!==key);
-  }
-  updateEmptyUI(key);
-  saveMemoNow();renderMemoDetail();
-}
-function openLightbox(key,idx){
-  lightboxImages=currentMemo?(getFV(key)||[]):[];
-  lightboxIdx=idx;
-  document.getElementById('lightbox-img').src=lightboxImages[idx]||'';
-  document.getElementById('lightbox').classList.add('active');
-}
-function closeLightbox(){document.getElementById('lightbox').classList.remove('active');document.getElementById('lightbox-img').src='';}
 
 // ===== TAGS =====
 function onTagKeydown(e){
@@ -4262,6 +4166,8 @@ async function handleImportFile(e){
       for(const m of data.memos)await fbPut('memos',m);
       for(const f of (data.folders||[]))await fbPut('folders',f);
       closeModal('modal-backup');showToast('インポートしました');loadGroups();
+      // 古い形のデータ（大きいアイコン・画像の項目）を入れたときは、ここで直すかを聞く
+      setTimeout(()=>slimData(),400);
     });
   }catch(err){showToast('インポートに失敗: '+err.message);}
 }
@@ -4457,7 +4363,7 @@ async function init(){
           updateSyncBadge();
           _syncPromise = null;
           // ネットと合わせ終わってから、古い形のデータ（大きいアイコン・画像の項目）が残っていないかを見る
-          slimData(false);
+          slimData();
         }).catch(e=>{ console.warn('同期失敗（オフライン?）',e); _syncPromise=null; });
       } else {
         // 端末にデータなし（初回・新端末）→ Firebaseから全て読んで端末に保存
@@ -4472,7 +4378,7 @@ async function init(){
         await loadGroups();
         // 端末への書き込みは裏で（表示をブロックしない）
         // 書き込みが済んでから、古い形のデータ（大きいアイコン・画像の項目）が残っていないかを見る
-        seedIDB().then(()=>{updateSyncBadge();slimData(false);}).catch(e=>console.warn(e));
+        seedIDB().then(()=>{updateSyncBadge();slimData();}).catch(e=>console.warn(e));
       }
 
       // オンライン復帰・画面復帰時に未同期分を自動送信
