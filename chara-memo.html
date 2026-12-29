@@ -493,7 +493,6 @@ body.viewer-mode .image-thumb {
         <select class="field-select" id="field-type-input" onchange="onFieldTypeChange()">
           <option value="text">テキスト</option>
           <option value="index">インデックス（選択肢）</option>
-          <option value="image">画像</option>
           <option value="list">リスト（自由追加）</option>
         </select>
       </div>
@@ -502,7 +501,6 @@ body.viewer-mode .image-thumb {
         <div class="field-group"><label class="field-label">選択肢</label><div id="field-options-list"></div><button class="btn btn-secondary btn-sm mt-8" onclick="addFieldOption()">＋ 選択肢を追加</button></div>
         <div class="check-row"><input type="checkbox" id="field-multi-input"><label for="field-multi-input">複数選択を許可</label></div>
       </div>
-      <div id="field-image-opts" style="display:none"><p style="color:var(--text-2);font-size:13px;line-height:1.6">カメラロールから複数の画像を追加できます（最大20枚）。</p></div>
       <div id="field-list-opts" style="display:none"><p style="color:var(--text-2);font-size:13px;line-height:1.6">メモ編集時に小項目を自由に追加できます（最大100個）。<br>各小項目は名前＋テキストの形式です。</p></div>
       <div class="divider"></div>
       <div class="check-row"><input type="checkbox" id="field-export-input" checked><label for="field-export-input">出力対象にする</label></div>
@@ -562,8 +560,8 @@ body.viewer-mode .image-thumb {
       </div>
       <div class="divider"></div>
       <div class="section-header-label" style="margin-bottom:8px">メンテナンス</div>
-      <button class="btn btn-secondary btn-full" onclick="recompressAllImages()">🧹 画像を軽量化（クラッシュ対策）</button>
-      <p style="color:var(--text-2);font-size:12px;margin-top:8px;line-height:1.6">これまで3000pxで保存された画像を1280pxに再圧縮します。iPhoneでの強制終了はほぼこれが原因です。</p>
+      <button class="btn btn-secondary btn-full" onclick="slimData(true)">🧹 データを軽くする</button>
+      <p style="color:var(--text-2);font-size:12px;margin-top:8px;line-height:1.6">大きいままのアイコンを480ピクセルに縮めて、設定の「画像」の項目が残っていれば消します。直す物があるときは、開いたときにも自動で聞きます。</p>
       <div style="display:none">
       </div>
     </div>
@@ -589,7 +587,7 @@ body.viewer-mode .image-thumb {
   <div class="modal">
     <div class="modal-handle"></div>
     <div class="modal-header"><span id="confirm-title">確認</span></div>
-    <div class="modal-body"><p id="confirm-msg" style="font-size:14px;line-height:1.7;color:var(--text-1)"></p></div>
+    <div class="modal-body"><p id="confirm-msg" style="font-size:14px;line-height:1.7;color:var(--text-1);white-space:pre-line"></p></div>
     <div class="modal-footer">
       <button class="btn btn-secondary flex-1" onclick="closeModal('modal-confirm')">キャンセル</button>
       <button class="btn btn-danger flex-1" id="confirm-ok-btn">削除</button>
@@ -729,11 +727,11 @@ body.viewer-mode .image-thumb {
     <div class="modal-header"><span>テキストからフォーマット作成</span><button class="btn-icon" onclick="closeModal('modal-format-import')">✕</button></div>
     <div class="modal-body">
       <p style="color:var(--text-2);font-size:12px;line-height:1.8;margin-bottom:10px">この書式で貼り付けてください：<br>
-<span style="color:var(--text-1)">■ 大項目名<br>【項目名】<br>テキスト / リスト / 画像 / インデックス</span><br>
+<span style="color:var(--text-1)">■ 大項目名<br>【項目名】<br>テキスト / リスト / インデックス</span><br>
 ・インデックスは「単一選択」「複数選択」も書けます。次の行に「選択肢：」、以降1行に1つ選択肢<br>
 ・「文章系」「リスト系」「インデックス系・複数選択」などの表記もOK<br>
 ・種類の行が無い項目はテキストになります。説明文の行は無視されます</p>
-      <textarea class="field-textarea" id="format-import-input" style="min-height:220px;font-size:13px" placeholder="■ 基本情報&#10;【名前】&#10;テキスト&#10;【性別】&#10;インデックス・単一選択&#10;選択肢：&#10;男&#10;女&#10;不明&#10;【口調サンプル】&#10;リスト&#10;【アイコン】&#10;画像"></textarea>
+      <textarea class="field-textarea" id="format-import-input" style="min-height:220px;font-size:13px" placeholder="■ 基本情報&#10;【名前】&#10;テキスト&#10;【性別】&#10;インデックス・単一選択&#10;選択肢：&#10;男&#10;女&#10;不明&#10;【口調サンプル】&#10;リスト"></textarea>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary flex-1" onclick="closeModal('modal-format-import')">キャンセル</button>
@@ -1151,6 +1149,12 @@ function parseFormatDefText(raw){
     return null;
   };
   const newSec=(name)=>{sec={sectionId:sections.length+1,name,order:sections.length,fields:[]};sections.push(sec);field=null;mode=null;};
+  // 画像の項目は廃止したので、取り込まずに知らせる
+  const dropImageField=()=>{
+    sec.fields.pop();
+    warns.push(`「${field.name}」は画像の項目なので、取り込みませんでした（画像の項目は廃止しました）`);
+    field=null;mode=null;
+  };
   for(const raw0 of lines){
     const line=raw0.trim();
     if(!line){if(mode==='options')mode='done';continue;}
@@ -1165,6 +1169,7 @@ function parseFormatDefText(raw){
       const rest=m[2].trim();
       if(rest){
         const t=typeOf(rest);
+        if(t&&t.type==='image'){dropImageField();continue;}
         if(t){field.type=t.type;if(t.type==='index')field.multiSelect=!!t.multi;mode=(t.type==='index')?'preopts':'desc';}
       }
       continue;
@@ -1172,6 +1177,7 @@ function parseFormatDefText(raw){
     if(!field)continue;
     if(mode==='afterField'){
       const t=typeOf(line);
+      if(t&&t.type==='image'){dropImageField();continue;}
       if(t){field.type=t.type;if(t.type==='index')field.multiSelect=!!t.multi;mode=(t.type==='index')?'preopts':'desc';}
       else mode='desc'; // 種類の指定なし→テキストのまま、以降は説明として無視
       continue;
@@ -1827,7 +1833,7 @@ function renderMemoDetail(){
     if(m.coverImage){
       html+=`<div class="memo-cover-area" style="position:relative">
         <img class="memo-cover-img" src="${m.coverImage}" loading="lazy" decoding="async">
-        <button class="btn-icon" style="position:absolute;top:8px;right:48px;background:rgba(0,0,0,0.6);color:#fff" onclick="openTrimmer('${m.coverImage}')" title="トリミング">✂</button>
+        <button class="btn-icon" style="position:absolute;top:8px;right:48px;background:rgba(0,0,0,0.6);color:#fff" onclick="openCoverTrimmer()" title="トリミング">✂</button>
         <button class="btn-icon" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,0.6);color:var(--danger);border-color:var(--danger)" onclick="removeCoverImage()">✕</button>
       </div>`;
     }else{
@@ -2190,10 +2196,21 @@ function updateAutosave(state){
 
 // ===== COVER IMAGE =====
 function triggerCoverSelect(){document.getElementById('cover-file-input').click();}
+// 切り抜きの元にする絵。アイコンを選んだ直後は、縮める前の絵（この画面を開いている間だけ
+// 覚えている・保存しない）から切り抜く。保存してある小さい絵から切り抜くと、ぼやけるため。
+let _coverTrimSource=null;
+function openCoverTrimmer(){
+  if(!currentMemo||!currentMemo.coverImage)return;
+  const s=_coverTrimSource;
+  openTrimmer(s&&s.memoId===currentMemo.id?s.src:currentMemo.coverImage);
+}
 async function handleCoverFile(e){
   const file=e.target.files[0];e.target.value='';
   if(!file||!currentMemo)return;
-  const b64=await fileToBase64Single(file);
+  // full＝切り抜き用の大きい絵（保存しない）／b64＝保存する絵（ICON_MAX まで）
+  const full=await fileToBase64Single(file);
+  const small=await shrinkIcon(full);
+  const b64=small||full;
   if(navigator.storage&&navigator.storage.estimate){
     const est=await navigator.storage.estimate();
     const used=est.usage||0;const quota=est.quota||0;
@@ -2202,17 +2219,62 @@ async function handleCoverFile(e){
     }
   }
   currentMemo.coverImage=b64;
+  // iconMax＝「もう ICON_MAX まで縮めてある」の印（データを軽くする処理が、これを見て飛ばす）
+  if(small===false)delete currentMemo.iconMax; else currentMemo.iconMax=ICON_MAX;
+  _coverTrimSource={memoId:currentMemo.id,src:full};
   _userEditedSinceOpen=true; // 競合防止フラグ
   await saveMemoNow();renderMemoDetail();showToast('カバー画像を設定しました');
 }
 function removeCoverImage(){
   if(!currentMemo)return;currentMemo.coverImage=null;
+  delete currentMemo.iconMax;
+  if(_coverTrimSource&&_coverTrimSource.memoId===currentMemo.id)_coverTrimSource=null;
   onMemoChange();renderMemoDetail();
 }
-// 画像サイズ上限。3000pxはiPhoneのメモリ上限を食い潰してタブが落ちるため、
-// 表示に十分な1280px（アイコンは1024px）に抑える
+// 画像サイズ上限。3000pxはiPhoneのメモリ上限を食い潰してタブが落ちるため、1280pxに抑える。
+// IMG_MAX＝選んだ絵を読むときの上限（切り抜きの元にするだけで、この大きさでは保存しない）
+// ICON_MAX＝アイコンを保存するときの上限。画面で出るのは一番大きくても160なので、その3倍
+// （スマホの細かい画面でもくっきり見える大きさ）にしてある。データを軽くするための決まり（2026-12-29）
 const IMG_MAX=1280;
-const ICON_MAX=1024;
+const ICON_MAX=480;
+// アイコンの保存の形。切り抜きの角丸（透けている所）を残したまま小さくできる WebP を使う。
+// WebP で書き出せないブラウザ（iPhone など）は、今までどおり 透けていれば PNG・透けていなければ JPEG。
+let _webpOk=null;
+function canEncodeWebp(){
+  if(_webpOk===null){
+    try{const c=document.createElement('canvas');c.width=c.height=2;_webpOk=c.toDataURL('image/webp').startsWith('data:image/webp');}
+    catch(e){_webpOk=false;}
+  }
+  return _webpOk;
+}
+function canvasToIcon(c){
+  if(canEncodeWebp())return c.toDataURL('image/webp',0.85);
+  return canvasToCompact(c,true);
+}
+// 絵を ICON_MAX まで縮めた物を返す。
+// 返す物：縮めた絵の文字／null＝もう小さいので、そのままでよい／false＝絵として開けなかった
+function shrinkIcon(dataUrl){
+  return new Promise((res)=>{
+    const img=new Image();
+    img.onload=()=>{
+      try{
+        const w0=img.naturalWidth,h0=img.naturalHeight;
+        if(Math.max(w0,h0)<=ICON_MAX){res(null);return;}
+        const r=ICON_MAX/Math.max(w0,h0);
+        const c=document.createElement('canvas');
+        c.width=Math.max(1,Math.round(w0*r));c.height=Math.max(1,Math.round(h0*r));
+        const ctx=c.getContext('2d');
+        ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+        ctx.drawImage(img,0,0,c.width,c.height);
+        const out=canvasToIcon(c);
+        c.width=1;c.height=1;
+        res(out);
+      }catch(e){res(false);}
+    };
+    img.onerror=()=>res(false);
+    img.src=dataUrl;
+  });
+}
 // 透過が必要なときだけPNG、それ以外はJPEGで軽量に
 function canvasToCompact(c,mayHaveAlpha){
   if(mayHaveAlpha){
@@ -2277,62 +2339,130 @@ function fileToBase64(file){
     img.onerror=()=>rej(new Error('読み込み失敗'));img.src=url;
   });
 }
-// 既存画像の再圧縮（メンテナンス用）
-function shrinkDataUrl(dataUrl,maxDim){
-  return new Promise((res)=>{
-    try{
-      const img=new Image();
-      img.onload=()=>{
-        const w0=img.naturalWidth,h0=img.naturalHeight;
-        const over=Math.max(w0,h0)>maxDim+80;
-        const big=dataUrl.length>500000; // 約375KB超はサイズ的にも再圧縮
-        if(!over&&!big){res(null);return;}
-        let w=w0,h=h0;
-        if(over){const r=maxDim/Math.max(w0,h0);w=Math.round(w0*r);h=Math.round(h0*r);}
-        const c=document.createElement('canvas');c.width=w;c.height=h;
-        c.getContext('2d').drawImage(img,0,0,w,h);
-        const out=canvasToCompact(c,dataUrl.startsWith('data:image/png'));
-        c.width=1;c.height=1;
-        res(out.length<dataUrl.length*0.9?out:null); // 1割以上縮む場合のみ採用
-      };
-      img.onerror=()=>res(null);
-      img.src=dataUrl;
-    }catch(e){res(null);}
-  });
+// ===== データを軽くする =====
+// アイコンは ICON_MAX までで保存し、設定の「画像」の項目は廃止した（2026-12-29）。
+// 古い形のデータ（大きいアイコン・画像の項目）が残っているときに、新しい形へ直す。
+// ・管理者が開いたとき、ネットとの同期が済んだあとに、直す物があれば確認の窓を出す
+//   （バックアップの画面の「データを軽くする」からも呼べる）
+// ・直したメモには iconMax を書く（もう縮めてある印。毎回絵を開いて大きさを調べなくて済むように）
+// ・WebP で書き出せないブラウザ（iPhone など）では直さない（PNG になって軽くならないため。
+//   PC で直した物が、次に開いたときに届く）
+const isImageList=(v)=>Array.isArray(v)&&v.some(x=>typeof x==='string'&&x.startsWith('data:image'));
+const needsIconShrink=(m)=>typeof m.coverImage==='string'&&m.coverImage.startsWith('data:image')&&m.iconMax!==ICON_MAX;
+// メモの中の、画像の項目の値を消す（基本の値と、時点ごとの上書きの両方）。
+// keys＝そのメモのフォーマットの、画像の項目のキー。フォーマットに無いキーに残った画像も消す。
+// dryRun＝数えるだけ。返す物：{count＝画像の枚数, changed＝消した物があったか}
+function slimImageValues(m,keys,dryRun){
+  let count=0,changed=false;
+  const bags=[m.fieldValues,...Object.values(m.overrides||{})];
+  for(const bag of bags){
+    if(!bag||typeof bag!=='object')continue;
+    for(const k of Object.keys(bag)){
+      const v=bag[k];
+      if(!keys.includes(k)&&!isImageList(v))continue;
+      if(Array.isArray(v))count+=v.filter(x=>typeof x==='string'&&x.startsWith('data:image')).length;
+      changed=true;
+      if(!dryRun)delete bag[k];
+    }
+  }
+  if(!dryRun&&changed&&Array.isArray(m.copiedUneditedKeys)){
+    m.copiedUneditedKeys=m.copiedUneditedKeys.filter(k=>!keys.includes(k));
+  }
+  return {count,changed};
 }
-async function recompressAllImages(){
-  const memos=Object.values(_cache.memos||{});
-  if(!memos.length){showToast('メモがありません');return;}
-  confirmDialog('画像を軽量化','全メモの画像を最大1280pxに再圧縮します。\n見た目はほぼ変わらず、容量とメモリ使用量が大幅に減ります。\n※元には戻せないので、先にJSONバックアップ推奨','実行',async()=>{
-    let done=0,count=0,before=0,after=0;
-    const shrinkArr=async(arr)=>{
-      if(!Array.isArray(arr))return false;
-      let ch=false;
-      for(let i=0;i<arr.length;i++){
-        const v=arr[i];
-        if(typeof v==='string'&&v.startsWith('data:image')){
-          const nv=await shrinkDataUrl(v,IMG_MAX);
-          if(nv){before+=v.length;after+=nv.length;arr[i]=nv;count++;ch=true;}
-        }
-      }
-      return ch;
-    };
+// 直す物を数える（何も書き換えない）
+function slimTargets(){
+  const imageKeys={}; // フォーマットのID → 画像の項目のキーの一覧
+  let fields=0;
+  for(const f of Object.values(_cache.formats||{})){
+    for(const sec of (f.sections||[]))for(const fld of (sec.fields||[])){
+      if(fld.type!=='image')continue;
+      (imageKeys[f.id]=imageKeys[f.id]||[]).push(`${sec.sectionId}_${fld.fieldId}`);
+      fields++;
+    }
+  }
+  let icons=0,images=0;
+  for(const m of Object.values(_cache.memos||{})){
+    if(!m||m.fieldValues===undefined)continue; // 中身を読めていないメモは触らない
+    if(needsIconShrink(m))icons++;
+    images+=slimImageValues(m,imageKeys[m.formatId]||[],true).count;
+  }
+  return {imageKeys,fields,icons,images};
+}
+let _slimRunning=false;
+// manual＝バックアップの画面から呼んだとき（直す物が無いときも知らせる）
+async function slimData(manual){
+  if(_slimRunning)return;
+  if(!isAdmin){if(manual)showToast('管理者だけが実行できます');return;}
+  if(!canEncodeWebp()){if(manual)showToast('このブラウザでは軽くできません。PC のブラウザで開いて実行してください');return;}
+  if(!manual){
+    // 自動で出すのは、メモを開いていなくて、ほかの窓も出ていないときだけ（次に開いたとき、また確かめる）
+    if(document.getElementById('screen-memo-detail')?.classList.contains('active'))return;
+    if(document.querySelector('.modal-overlay.active'))return;
+  }
+  const t=slimTargets();
+  if(!t.fields&&!t.icons&&!t.images){if(manual)showToast('軽くする物はありませんでした');return;}
+  const lines=[];
+  if(t.icons)lines.push(`・アイコン ${t.icons}枚を小さくします（${ICON_MAX}ピクセル）`);
+  if(t.fields||t.images)lines.push(`・設定の「画像」の項目をなくします（画像 ${t.images}枚が消えます）`);
+  if(manual)closeModal('modal-backup');
+  confirmDialog('データを軽くする',lines.join('\n')+'\n\n※元には戻せません。先に JSON を書き出しておいてください。','実行',()=>runSlim());
+}
+async function runSlim(){
+  if(_slimRunning)return;
+  _slimRunning=true;
+  let icons=0,images=0,failed=0,before=0,after=0;
+  const size=(o)=>{try{return JSON.stringify(o).length;}catch(e){return 0;}};
+  try{
+    const t=slimTargets();
+    const memos=Object.values(_cache.memos||{});
+    let done=0;
     for(const m of memos){
       done++;
-      showToast(`🧹 軽量化中 ${done}/${memos.length}...`);
+      if(!m||m.fieldValues===undefined)continue;
+      const keys=t.imageKeys[m.formatId]||[];
+      const hasImages=slimImageValues(m,keys,true).changed;
+      const shrink=needsIconShrink(m);
+      if(!hasImages&&!shrink)continue;
+      showToast(`🧹 軽くしています ${done}/${memos.length}...`);
+      const b=size(m);
       let ch=false;
-      if(typeof m.coverImage==='string'&&m.coverImage.startsWith('data:image')){
-        const nv=await shrinkDataUrl(m.coverImage,IMG_MAX);
-        if(nv){before+=m.coverImage.length;after+=nv.length;m.coverImage=nv;count++;ch=true;}
+      if(hasImages){images+=slimImageValues(m,keys,false).count;ch=true;}
+      if(shrink){
+        const nv=await shrinkIcon(m.coverImage);
+        if(nv===false){failed++;}                 // 絵として開けなかった → そのままにする
+        else{if(nv){m.coverImage=nv;icons++;}m.iconMax=ICON_MAX;ch=true;}
       }
-      for(const v of Object.values(m.fieldValues||{})){if(await shrinkArr(v))ch=true;}
-      for(const o of Object.values(m.overrides||{})){for(const v of Object.values(o||{})){if(await shrinkArr(v))ch=true;}}
-      if(ch){m.updatedAt=now();await fbPut('memos',m);}
+      if(ch){m.updatedAt=now();await fbPut('memos',m);before+=b;after+=size(m);}
     }
-    const mb=n=>(n*0.75/1048576).toFixed(1);
-    showToast(count?`✅ ${count}枚を軽量化：${mb(before)}MB → ${mb(after)}MB`:'軽量化できる画像はありませんでした');
-    if(currentMemo)renderMemoDetail();
-  });
+    for(const f of Object.values(_cache.formats||{})){
+      const keys=t.imageKeys[f.id]||[];
+      if(!keys.length)continue;
+      // 画像の項目を外す。それで空になった大項目も外す（もともと空だった大項目は残す）
+      f.sections=(f.sections||[]).map(sec=>{
+        const had=(sec.fields||[]).some(fld=>fld.type==='image');
+        return had?{...sec,fields:sec.fields.filter(fld=>fld.type!=='image')}:sec;
+      }).filter(sec=>(sec.fields||[]).length||!keys.some(k=>k.startsWith(sec.sectionId+'_')));
+      (f.outputSets||[]).forEach(s=>{if(Array.isArray(s.fieldKeys))s.fieldKeys=s.fieldKeys.filter(k=>!keys.includes(k));});
+      f.updatedAt=now();
+      await fbPut('formats',f);
+    }
+  }catch(e){
+    console.warn('データを軽くする処理に失敗',e);
+    showToast('途中で失敗しました: '+e.message);
+    _slimRunning=false;
+    return;
+  }
+  _slimRunning=false;
+  const mb=(n)=>(n/1048576).toFixed(1);
+  showToast(`✅ 軽くしました：アイコン ${icons}枚・画像 ${images}枚（${mb(before)}MB → ${mb(after)}MB）`+(failed?` ／開けなかったアイコン ${failed}枚`:''));
+  try{
+    await loadGroups();
+    await loadMemos();
+    if(currentFolderId&&document.getElementById('screen-folder')?.classList.contains('active'))loadFolderScreen(currentFolderId);
+    if(currentMemo&&document.getElementById('screen-memo-detail')?.classList.contains('active'))renderMemoDetail();
+  }catch(e){}
+  updateSyncBadge();
 }
 function removeImage(key,idx){
   if(!currentMemo)return;
@@ -2406,6 +2536,8 @@ async function copyToMemo(targetId){
         copiedUneditedKeys:Object.keys(currentMemo.fieldValues||{}),
         updatedAt:now()
       };
+      // アイコンと一緒に「もう縮めてある」の印も写す
+      if(currentMemo.coverImage&&currentMemo.iconMax)copied.iconMax=currentMemo.iconMax; else delete copied.iconMax;
       await fbPut('memos',copied);
       closeModal('modal-copy-to');
       showToast(`「${target.title||target.id}」にコピーしました`);
@@ -2969,7 +3101,6 @@ function onFieldTypeChange(){
   const t=document.getElementById('field-type-input').value;
   document.getElementById('field-text-opts').style.display=t==='text'?'block':'none';
   document.getElementById('field-index-opts').style.display=t==='index'?'block':'none';
-  document.getElementById('field-image-opts').style.display=t==='image'?'block':'none';
   document.getElementById('field-list-opts').style.display=t==='list'?'block':'none';
 }
 function renderFieldOptions(opts){
@@ -3407,10 +3538,12 @@ function applyTrimmer(){
   ctx.lineTo(r,OUT);ctx.arcTo(0,OUT,0,OUT-r,r);
   ctx.lineTo(0,r);ctx.arcTo(0,0,r,0,r);
   ctx.closePath();ctx.clip();
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
   ctx.drawImage(drawSrc,srcX,srcY,srcSize,srcSize,0,0,OUT,OUT);
-  const result=canvasToCompact(out,true);
+  const result=canvasToIcon(out);
   if(currentMemo){
     currentMemo.coverImage=result;
+    currentMemo.iconMax=ICON_MAX;
     _userEditedSinceOpen=true; // 競合防止フラグ
     fbPut('memos',currentMemo);
     renderMemoDetail();
@@ -4280,6 +4413,8 @@ async function init(){
           }
           updateSyncBadge();
           _syncPromise = null;
+          // ネットと合わせ終わってから、古い形のデータ（大きいアイコン・画像の項目）が残っていないかを見る
+          slimData(false);
         }).catch(e=>{ console.warn('同期失敗（オフライン?）',e); _syncPromise=null; });
       } else {
         // 端末にデータなし（初回・新端末）→ Firebaseから全て読んで端末に保存
@@ -4293,7 +4428,8 @@ async function init(){
         showScreen('screen-groups');
         await loadGroups();
         // 端末への書き込みは裏で（表示をブロックしない）
-        seedIDB().then(()=>updateSyncBadge()).catch(e=>console.warn(e));
+        // 書き込みが済んでから、古い形のデータ（大きいアイコン・画像の項目）が残っていないかを見る
+        seedIDB().then(()=>{updateSyncBadge();slimData(false);}).catch(e=>console.warn(e));
       }
 
       // オンライン復帰・画面復帰時に未同期分を自動送信
