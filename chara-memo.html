@@ -2281,16 +2281,22 @@ function canvasToIcon(c){
   if(canEncodeWebp())return c.toDataURL('image/webp',0.85);
   return canvasToCompact(c,true);
 }
+// 「重い形式のままのアイコン」＝WebP でなくて、この文字数（約90KB）より大きい物。
+// WebP で書き出せないブラウザ（iPhone など）で縮めたアイコンは PNG になるので、こうなる。
+const ICON_HEAVY=120000;
+const isHeavyIcon=(u)=>typeof u==='string'&&u.length>ICON_HEAVY&&!u.startsWith('data:image/webp');
 // 絵を ICON_MAX まで縮めた物を返す。
-// 返す物：縮めた絵の文字／null＝もう小さいので、そのままでよい／false＝絵として開けなかった
+// もう ICON_MAX 以下でも、重い形式のままで、このブラウザが WebP で書き出せるなら、同じ大きさのまま WebP に直す。
+// 返す物：直した絵の文字／null＝そのままでよい／false＝絵として開けなかった
 function shrinkIcon(dataUrl){
   return new Promise((res)=>{
     const img=new Image();
     img.onload=()=>{
       try{
         const w0=img.naturalWidth,h0=img.naturalHeight;
-        if(Math.max(w0,h0)<=ICON_MAX){res(null);return;}
-        const r=ICON_MAX/Math.max(w0,h0);
+        const big=Math.max(w0,h0)>ICON_MAX;
+        if(!big&&!(canEncodeWebp()&&isHeavyIcon(dataUrl))){res(null);return;}
+        const r=big?ICON_MAX/Math.max(w0,h0):1;
         const c=document.createElement('canvas');
         c.width=Math.max(1,Math.round(w0*r));c.height=Math.max(1,Math.round(h0*r));
         const ctx=c.getContext('2d');
@@ -2375,10 +2381,13 @@ function fileToBase64(file){
 // ・管理者が開いたとき、ネットとの同期が済んだあとに、直す物があれば確認の窓を出す
 //   （バックアップの画面の「データを軽くする」からも呼べる）
 // ・直したメモには iconMax を書く（もう縮めてある印。毎回絵を開いて大きさを調べなくて済むように）
-// ・WebP で書き出せないブラウザ（iPhone など）では直さない（PNG になって軽くならないため。
-//   PC で直した物が、次に開いたときに届く）
+// ・WebP で書き出せないブラウザ（iPhone など）でも実行できる。そのときアイコンは PNG か JPEG で縮む
+//   （WebP より重い）。あとで WebP で書き出せるブラウザ（PC など）で開いたときに、
+//   重い形式のままのアイコンを WebP に直すかを、もう一度聞く
 const isImageList=(v)=>Array.isArray(v)&&v.some(x=>typeof x==='string'&&x.startsWith('data:image'));
 const needsIconShrink=(m)=>typeof m.coverImage==='string'&&m.coverImage.startsWith('data:image')&&m.iconMax!==ICON_MAX;
+// もう縮めてあるが、重い形式のままのアイコン（このブラウザが WebP で書き出せるときだけ直せる）
+const needsIconLighter=(m)=>m.iconMax===ICON_MAX&&canEncodeWebp()&&isHeavyIcon(m.coverImage);
 // メモの中の、画像の項目の値を消す（基本の値と、時点ごとの上書きの両方）。
 // keys＝そのメモのフォーマットの、画像の項目のキー。フォーマットに無いキーに残った画像も消す。
 // dryRun＝数えるだけ。返す物：{count＝画像の枚数, changed＝消した物があったか}
@@ -2411,32 +2420,36 @@ function slimTargets(){
       fields++;
     }
   }
-  let icons=0,images=0;
+  let icons=0,lighter=0,images=0;
   for(const m of Object.values(_cache.memos||{})){
     if(!m||m.fieldValues===undefined)continue; // 中身を読めていないメモは触らない
     if(needsIconShrink(m))icons++;
+    else if(needsIconLighter(m))lighter++;
     images+=slimImageValues(m,imageKeys[m.formatId]||[],true).count;
   }
-  return {imageKeys,fields,icons,images};
+  return {imageKeys,fields,icons,lighter,images};
 }
 let _slimRunning=false;
 // manual＝バックアップの画面から呼んだとき（直す物が無いときも知らせる）
 async function slimData(manual){
   if(_slimRunning)return;
   if(!isAdmin){if(manual)showToast('管理者だけが実行できます');return;}
-  if(!canEncodeWebp()){if(manual)showToast('このブラウザでは軽くできません。PC のブラウザで開いて実行してください');return;}
   if(!manual){
     // 自動で出すのは、メモを開いていなくて、ほかの窓も出ていないときだけ（次に開いたとき、また確かめる）
     if(document.getElementById('screen-memo-detail')?.classList.contains('active'))return;
     if(document.querySelector('.modal-overlay.active'))return;
   }
   const t=slimTargets();
-  if(!t.fields&&!t.icons&&!t.images){if(manual)showToast('軽くする物はありませんでした');return;}
+  if(!t.fields&&!t.icons&&!t.lighter&&!t.images){if(manual)showToast('軽くする物はありませんでした');return;}
   const lines=[];
   if(t.icons)lines.push(`・アイコン ${t.icons}枚を小さくします（${ICON_MAX}ピクセル）`);
+  if(t.lighter)lines.push(`・アイコン ${t.lighter}枚を、軽い形式に直します（大きさと見た目は同じです）`);
   if(t.fields||t.images)lines.push(`・設定の「画像」の項目をなくします（画像 ${t.images}枚が消えます）`);
+  let note='';
+  if(t.icons||t.fields||t.images)note+='\n\n※元には戻せません。先に JSON を書き出しておいてください。';
+  if(t.icons&&!canEncodeWebp())note+='\n※このブラウザでは、アイコンを一番軽い形式にできません。あとで PC のブラウザで開くと、もう一度聞いて、さらに軽くします。';
   if(manual)closeModal('modal-backup');
-  confirmDialog('データを軽くする',lines.join('\n')+'\n\n※元には戻せません。先に JSON を書き出しておいてください。','実行',()=>runSlim());
+  confirmDialog('データを軽くする',lines.join('\n')+note,'実行',()=>runSlim());
 }
 async function runSlim(){
   if(_slimRunning)return;
@@ -2452,7 +2465,7 @@ async function runSlim(){
       if(!m||m.fieldValues===undefined)continue;
       const keys=t.imageKeys[m.formatId]||[];
       const hasImages=slimImageValues(m,keys,true).changed;
-      const shrink=needsIconShrink(m);
+      const shrink=needsIconShrink(m)||needsIconLighter(m);
       if(!hasImages&&!shrink)continue;
       showToast(`🧹 軽くしています ${done}/${memos.length}...`);
       const b=size(m);
